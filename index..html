@@ -1,0 +1,1826 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KENDO BATTLE | 本格3D剣道対戦</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js (r128) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Google Fonts: Noto Serif JP & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600;700;900&family=Noto+Serif+JP:wght@600;700;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --gold: #d4af37;
+      --gold-light: #f3d97d;
+      --crimson: #b91c1c;
+      --ink: #111318;
+      --wood-dark: #2c1e16;
+      --paper: #f7f3e8;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f0d0b;
+      color: var(--paper);
+      font-family: 'Noto Sans JP', sans-serif;
+    }
+
+    .font-serif-jp {
+      font-family: 'Noto Serif JP', serif;
+    }
+
+    /* Fullscreen 3D Canvas */
+    #game-canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+    #game-canvas-container canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* Glass & Traditional Japanese Washi/Lacquer UI */
+    .lacquer-panel {
+      background: linear-gradient(160deg, rgba(24, 18, 15, 0.90), rgba(14, 11, 10, 0.95));
+      border: 1px solid rgba(212, 175, 55, 0.45);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 232, 163, 0.2);
+      backdrop-filter: blur(8px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #c92a2a 0%, #8f1414 100%);
+      border: 1px solid rgba(243, 217, 125, 0.6);
+      box-shadow: 0 6px 20px rgba(185, 28, 28, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn-primary:active:not(:disabled) { transform: translateY(2px) scale(0.98); }
+
+    .btn-defend {
+      background: linear-gradient(180deg, #1d4e89 0%, #102a43 100%);
+      border: 1px solid rgba(186, 220, 255, 0.55);
+      box-shadow: 0 6px 20px rgba(29, 78, 137, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+    .btn-defend:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+    .btn-defend:active:not(:disabled) { transform: translateY(2px) scale(0.98); }
+
+    .btn-gold {
+      background: linear-gradient(180deg, #e0bd53 0%, #a67c1e 100%);
+      color: #140f0a;
+      border: 1px solid rgba(255, 244, 200, 0.7);
+      box-shadow: 0 6px 20px rgba(212, 175, 55, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+    .btn-gold:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn-gold:active:not(:disabled) { transform: translateY(2px) scale(0.98); }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(212, 175, 55, 0.32);
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: rgba(212, 175, 55, 0.16);
+      border-color: rgba(212, 175, 55, 0.75);
+    }
+    .btn-ghost:active:not(:disabled) { transform: scale(0.97); }
+
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Portrait Orientation Warning Overlay */
+    #portrait-warning {
+      display: none;
+    }
+    @media (orientation: portrait) and (max-width: 900px) {
+      #portrait-warning {
+        display: flex;
+      }
+    }
+
+    /* Calligraphic Banner Animation */
+    @keyframes bannerPop {
+      0% { opacity: 0; transform: scale(1.35) translateY(-8px); letter-spacing: 0.35em; }
+      20% { opacity: 1; transform: scale(1) translateY(0); letter-spacing: 0.18em; }
+      80% { opacity: 1; transform: scale(1.02) translateY(0); letter-spacing: 0.18em; }
+      100% { opacity: 0; transform: scale(0.92) translateY(8px); letter-spacing: 0.12em; }
+    }
+    .banner-animate {
+      animation: bannerPop 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Timing Bar Glow */
+    .timing-track {
+      background: linear-gradient(90deg, #1b1714 0%, #2a221c 50%, #1b1714 100%);
+      border: 2px solid rgba(212, 175, 55, 0.8);
+      box-shadow: 0 0 30px rgba(0,0,0,0.8), inset 0 2px 12px rgba(0,0,0,0.9);
+    }
+    .target-line {
+      background: linear-gradient(180deg, #ff6b6b 0%, #ef4444 50%, #ff6b6b 100%);
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.95), 0 0 4px #ffffff;
+    }
+    .cursor-line {
+      background: linear-gradient(180deg, #fef08a 0%, #facc15 50%, #fef08a 100%);
+      box-shadow: 0 0 16px rgba(250, 204, 21, 0.95), 0 0 4px #ffffff;
+    }
+
+    /* Ippon circle marker */
+    .ippon-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(212, 175, 55, 0.65);
+      background: rgba(0, 0, 0, 0.45);
+      transition: all 0.25s ease;
+    }
+    .ippon-dot.red-filled {
+      background: radial-gradient(circle at 35% 35%, #ff6b6b, #b91c1c);
+      border-color: #fde68a;
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
+    }
+    .ippon-dot.white-filled {
+      background: radial-gradient(circle at 35% 35%, #ffffff, #cbd5e1);
+      border-color: #f3d97d;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+    }
+
+    /* Phone rotation icon animation */
+    @keyframes rotateHint {
+      0%, 15% { transform: rotate(0deg); }
+      45%, 70% { transform: rotate(-90deg); }
+      100% { transform: rotate(0deg); }
+    }
+    .rotate-hint-svg {
+      animation: rotateHint 2.6s ease-in-out infinite;
+    }
+
+    /* Custom Scrollbar for modals */
+    .custom-scroll::-webkit-scrollbar { width: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(212,175,55,0.45); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+  <!-- 3D Dojo Canvas Container -->
+  <div id="game-canvas-container"></div>
+
+  <!-- Portrait Orientation Guide Overlay -->
+  <div id="portrait-warning" class="fixed inset-0 z-50 flex-col items-center justify-center bg-[#0f0c0a]/95 p-6 text-center">
+    <svg class="rotate-hint-svg mb-5 h-20 w-20 text-[#d4af37]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <rect x="7" y="2" width="10" height="20" rx="2" ry="2"></rect>
+      <circle cx="12" cy="18" r="1" fill="currentColor"></circle>
+    </svg>
+    <h2 class="font-serif-jp mb-2 text-2xl font-bold text-[#f3d97d]">横画面にしてください</h2>
+    <p class="max-w-xs text-sm leading-relaxed text-stone-300">
+      本格剣道対戦「KENDO BATTLE」は横画面でのプレイに最適化されています。<br />端末を横向きに回転させてお楽しみください。
+    </p>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="pointer-events-none fixed top-4 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2"></div>
+
+  <!-- ======================= TITLE / MAIN MENU OVERLAY ======================= -->
+  <div id="screen-menu" class="fixed inset-0 z-20 flex flex-col items-center justify-between p-4 sm:p-6">
+    <!-- Top bar -->
+    <div class="flex w-full max-w-6xl items-center justify-between">
+      <div class="lacquer-panel rounded-full px-4 py-1.5 text-xs font-semibold tracking-widest text-[#f3d97d]">
+        VER 1.0 • 本格道場 3D
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-mute-toggle" class="btn-ghost flex h-10 w-10 items-center justify-center rounded-full text-amber-200" title="音量切替">
+          <svg id="icon-sound-on" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="icon-sound-off" class="hidden h-5 w-5 text-red-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Center Hero Title & Menu Buttons -->
+    <div class="flex w-full max-w-4xl flex-col items-center gap-5">
+      <div class="text-center drop-shadow-[0_6px_20px_rgba(0,0,0,0.9)]">
+        <p class="font-serif-jp mb-1 text-xs tracking-[0.45em] text-[#f3d97d] sm:text-sm">真・剣道対戦遊戯</p>
+        <h1 class="font-serif-jp text-4xl font-black tracking-[0.18em] text-[#f7f3e8] sm:text-6xl">
+          KENDO <span class="text-[#d4af37]">BATTLE</span>
+        </h1>
+        <div class="mx-auto mt-2 h-[2px] w-48 bg-gradient-to-r from-transparent via-[#d4af37] to-transparent"></div>
+      </div>
+
+      <!-- Primary Menu Actions -->
+      <div class="lacquer-panel grid w-full max-w-2xl grid-cols-1 gap-3 rounded-2xl p-4 sm:grid-cols-2 sm:p-5">
+        <div class="flex flex-col gap-2">
+          <label class="text-xs font-semibold tracking-wider text-amber-300/90">CPU難易度</label>
+          <select id="menu-difficulty" class="w-full rounded-xl border border-amber-500/40 bg-black/50 px-3 py-2.5 text-sm font-bold text-amber-100 outline-none focus:border-amber-400">
+            <option value="beginner">初級（入門）</option>
+            <option value="intermediate" selected>中級（初段）</option>
+            <option value="advanced">上級（三段）</option>
+            <option value="master">達人（範士）</option>
+          </select>
+          <button id="btn-start-cpu" class="btn-primary mt-1 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-base font-black tracking-widest text-white">
+            <span>⚔️</span> CPU対戦を開始
+          </button>
+        </div>
+
+        <div class="flex flex-col justify-between gap-2">
+          <button id="btn-open-versus" class="btn-gold flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-black tracking-wider">
+            <span>👥</span> プレイヤー対戦（2P / オンライン）
+          </button>
+          <div class="grid grid-cols-3 gap-2">
+            <button id="btn-open-stats" class="btn-ghost rounded-xl py-2.5 text-xs font-bold text-amber-100">戦績</button>
+            <button id="btn-open-settings" class="btn-ghost rounded-xl py-2.5 text-xs font-bold text-amber-100">設定</button>
+            <button id="btn-open-save" class="btn-ghost rounded-xl py-2.5 text-xs font-bold text-amber-100">データ管理</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom quick hint -->
+    <div class="text-center text-xs text-stone-300/80 drop-shadow">
+      タップ / クリック操作対応 • 「メンをする」「防御する」の二択とタイミング勝負
+    </div>
+  </div>
+
+  <!-- ======================= IN-GAME HUD OVERLAY ======================= -->
+  <div id="screen-hud" class="pointer-events-none fixed inset-0 z-10 hidden flex-col justify-between p-3 sm:p-5">
+    <!-- Top Scoreboard -->
+    <div class="mx-auto flex w-full max-w-5xl items-center justify-between gap-2">
+      <!-- Player 1 (Left / Red mark) -->
+      <div class="lacquer-panel pointer-events-auto flex flex-1 items-center justify-between rounded-xl px-3 py-2 sm:px-4">
+        <div class="flex items-center gap-2">
+          <span class="h-3.5 w-3.5 rounded-full bg-red-600 ring-2 ring-amber-300/70"></span>
+          <div>
+            <div id="hud-p1-name" class="text-xs font-black tracking-wider text-amber-100 sm:text-sm">あなた（赤）</div>
+            <div class="flex items-center gap-1.5 pt-0.5" id="hud-p1-dots">
+              <span class="ippon-dot"></span>
+              <span class="ippon-dot"></span>
+            </div>
+          </div>
+        </div>
+        <div id="hud-p1-score" class="font-serif-jp text-2xl font-black text-red-400 sm:text-3xl">0</div>
+      </div>
+
+      <!-- Center Timer & Menu Exit -->
+      <div class="lacquer-panel pointer-events-auto flex flex-col items-center rounded-xl px-4 py-1.5 sm:px-6">
+        <div id="hud-timer" class="font-serif-jp text-xl font-black tracking-widest text-[#f3d97d] sm:text-2xl">03:00</div>
+        <div class="flex items-center gap-2">
+          <span id="hud-round-label" class="text-[10px] font-bold tracking-widest text-stone-300">三本勝負</span>
+          <button id="btn-quit-match" class="rounded border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-500/20">中断</button>
+        </div>
+      </div>
+
+      <!-- Player 2 / CPU (Right / White mark) -->
+      <div class="lacquer-panel pointer-events-auto flex flex-1 items-center justify-between rounded-xl px-3 py-2 sm:px-4">
+        <div id="hud-p2-score" class="font-serif-jp text-2xl font-black text-slate-200 sm:text-3xl">0</div>
+        <div class="flex items-center gap-2 text-right">
+          <div>
+            <div id="hud-p2-name" class="text-xs font-black tracking-wider text-slate-200 sm:text-sm">CPU・中級（白）</div>
+            <div class="flex items-center justify-end gap-1.5 pt-0.5" id="hud-p2-dots">
+              <span class="ippon-dot"></span>
+              <span class="ippon-dot"></span>
+            </div>
+          </div>
+          <span class="h-3.5 w-3.5 rounded-full bg-slate-100 ring-2 ring-amber-300/70"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Calligraphic Banner (はじめ！ / メンあり！ / 防御成功！) -->
+    <div id="hud-banner-wrap" class="pointer-events-none flex flex-1 flex-col items-center justify-center">
+      <div id="hud-banner" class="font-serif-jp hidden text-center text-4xl font-black text-[#f3d97d] drop-shadow-[0_6px_24px_rgba(0,0,0,0.95)] sm:text-6xl">
+        始め！
+      </div>
+      <div id="hud-sub-banner" class="mt-2 hidden rounded-full bg-black/70 px-4 py-1 text-sm font-bold tracking-wider text-amber-100"></div>
+    </div>
+
+    <!-- Bottom Action Controls (Two-choice Selection UI) -->
+    <div id="hud-action-panel" class="pointer-events-auto mx-auto flex w-full max-w-2xl flex-col items-center gap-2 pb-1">
+      <div id="hud-turn-prompt" class="rounded-full bg-black/65 px-4 py-1 text-xs font-bold tracking-widest text-amber-200">
+        技を選択してください
+      </div>
+      <div class="grid w-full grid-cols-2 gap-3 sm:gap-5">
+        <button id="btn-action-men" class="btn-primary flex items-center justify-center gap-2 rounded-2xl py-4 text-lg font-black tracking-[0.15em] text-white sm:py-5 sm:text-2xl">
+          <span class="text-xl sm:text-2xl">⚔️</span>
+          <span>メンをする</span>
+        </button>
+        <button id="btn-action-defend" class="btn-defend flex items-center justify-center gap-2 rounded-2xl py-4 text-lg font-black tracking-[0.15em] text-white sm:py-5 sm:text-2xl">
+          <span class="text-xl sm:text-2xl">🛡️</span>
+          <span>防御する</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= TIMING BAR OVERLAY ======================= -->
+  <div id="screen-timing" class="fixed inset-0 z-30 hidden flex-col items-center justify-center bg-black/35 p-4">
+    <div class="lacquer-panel flex w-full max-w-2xl flex-col items-center gap-4 rounded-2xl p-5 sm:p-7">
+      <div class="text-center">
+        <div id="timing-title" class="font-serif-jp text-xl font-black tracking-widest text-[#f3d97d] sm:text-2xl">
+          タイミング勝負！
+        </div>
+        <div id="timing-instruction" class="mt-1 text-xs font-bold tracking-wider text-amber-100 sm:text-sm">
+          画面またはバーをタップして黄色い線を動かせ！
+        </div>
+      </div>
+
+      <!-- Horizontal Timing Bar -->
+      <div id="timing-bar-track" class="timing-track relative h-14 w-full cursor-pointer overflow-hidden rounded-xl sm:h-16">
+        <!-- Subtle tolerance zones centered dynamically around target -->
+        <div id="timing-zone-good" class="pointer-events-none absolute top-0 bottom-0 bg-emerald-500/20"></div>
+        <div id="timing-zone-great" class="pointer-events-none absolute top-0 bottom-0 bg-amber-400/25"></div>
+        <!-- Red Target Line -->
+        <div id="timing-target" class="target-line pointer-events-none absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full"></div>
+        <!-- Yellow Moving Cursor Line -->
+        <div id="timing-cursor" class="cursor-line pointer-events-none absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-full"></div>
+      </div>
+
+      <div class="flex w-full items-center justify-between text-xs font-bold text-stone-300">
+        <span id="timing-stage-badge" class="rounded bg-amber-500/20 px-2.5 py-1 text-amber-200">待機中：タップで開始</span>
+        <span id="timing-result-badge" class="font-serif-jp text-base font-black text-amber-300"></span>
+      </div>
+
+      <button id="btn-timing-tap" class="btn-gold w-full rounded-xl py-3.5 text-base font-black tracking-[0.2em]">
+        タップして開始
+      </button>
+    </div>
+  </div>
+
+  <!-- ======================= MATCH RESULT MODAL ======================= -->
+  <div id="modal-result" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 p-4">
+    <div class="lacquer-panel flex w-full max-w-md flex-col items-center gap-4 rounded-2xl p-6 text-center">
+      <div class="font-serif-jp text-xs tracking-[0.4em] text-amber-300">試合終了</div>
+      <h2 id="result-winner-title" class="font-serif-jp text-4xl font-black text-[#f3d97d]">勝利！</h2>
+      <div id="result-score-summary" class="text-lg font-bold text-amber-100">2 - 1</div>
+      <div id="result-stats-detail" class="grid w-full grid-cols-3 gap-2 rounded-xl bg-black/40 p-3 text-xs">
+        <div><div class="text-stone-400">有効打突</div><div id="res-ippon" class="mt-0.5 text-base font-black text-red-400">0</div></div>
+        <div><div class="text-stone-400">防御成功</div><div id="res-def" class="mt-0.5 text-base font-black text-sky-400">0</div></div>
+        <div><div class="text-stone-400">引き分け</div><div id="res-draw" class="mt-0.5 text-base font-black text-amber-200">0</div></div>
+      </div>
+      <div class="flex w-full gap-3">
+        <button id="btn-result-rematch" class="btn-primary flex-1 rounded-xl py-3 text-sm font-black tracking-widest">再戦する</button>
+        <button id="btn-result-menu" class="btn-ghost flex-1 rounded-xl py-3 text-sm font-bold text-amber-100">タイトルへ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= VERSUS / ONLINE MODAL ======================= -->
+  <div id="modal-versus" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 p-4">
+    <div class="lacquer-panel flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl p-5 custom-scroll">
+      <div class="flex items-center justify-between border-b border-amber-500/30 pb-3">
+        <h3 class="font-serif-jp text-xl font-black text-[#f3d97d]">プレイヤー対戦</h3>
+        <button data-close-modal="modal-versus" class="btn-ghost rounded-lg px-3 py-1 text-xs font-bold">閉じる</button>
+      </div>
+
+      <!-- Local 2P -->
+      <div class="rounded-xl border border-amber-500/30 bg-black/35 p-4">
+        <div class="mb-1 text-sm font-black text-amber-200">ローカル2人対戦（1台で交代プレイ）</div>
+        <p class="mb-3 text-xs leading-relaxed text-stone-300">
+          1P（赤）と2P（白）が交互に技を選び、タイミング勝負を行います。通信不要ですぐに対戦できます。
+        </p>
+        <button id="btn-start-local2p" class="btn-gold w-full rounded-xl py-2.5 text-sm font-black tracking-wider">ローカル2P対戦を開始</button>
+      </div>
+
+      <!-- Online Room UI -->
+      <div class="rounded-xl border border-amber-500/25 bg-black/35 p-4">
+        <div class="mb-1 flex items-center justify-between">
+          <span class="text-sm font-black text-amber-200">オンライン対戦ルーム</span>
+          <span class="rounded bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-300">WebSocket対応設計</span>
+        </div>
+        <p class="mb-3 text-xs leading-relaxed text-stone-300">
+          ※オンライン通信サーバー未接続の環境では、ルーム作成・参加をシミュレーションした上でCPU/ローカル対戦へ安全にフォールバックします。
+        </p>
+        <div class="flex gap-2">
+          <input id="input-room-code" type="text" maxlength="6" placeholder="ルーム番号 (例: 1234)" class="flex-1 rounded-xl border border-amber-500/40 bg-black/50 px-3 py-2 text-sm font-bold text-amber-100 outline-none focus:border-amber-400" />
+          <button id="btn-join-room" class="btn-ghost rounded-xl px-4 py-2 text-xs font-bold text-amber-200">参加</button>
+        </div>
+        <button id="btn-create-room" class="btn-ghost mt-2 w-full rounded-xl py-2 text-xs font-bold text-amber-100">新規ルームを作成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= STATS MODAL ======================= -->
+  <div id="modal-stats" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 p-4">
+    <div class="lacquer-panel flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl p-5 custom-scroll">
+      <div class="flex items-center justify-between border-b border-amber-500/30 pb-3">
+        <h3 class="font-serif-jp text-xl font-black text-[#f3d97d]">戦績・履歴</h3>
+        <button data-close-modal="modal-stats" class="btn-ghost rounded-lg px-3 py-1 text-xs font-bold">閉じる</button>
+      </div>
+      <div class="grid grid-cols-4 gap-2 text-center">
+        <div class="rounded-xl bg-black/40 p-3">
+          <div class="text-[10px] text-stone-400">総試合</div>
+          <div id="stat-total" class="text-xl font-black text-amber-200">0</div>
+        </div>
+        <div class="rounded-xl bg-black/40 p-3">
+          <div class="text-[10px] text-stone-400">勝利</div>
+          <div id="stat-wins" class="text-xl font-black text-red-400">0</div>
+        </div>
+        <div class="rounded-xl bg-black/40 p-3">
+          <div class="text-[10px] text-stone-400">敗北</div>
+          <div id="stat-losses" class="text-xl font-black text-sky-400">0</div>
+        </div>
+        <div class="rounded-xl bg-black/40 p-3">
+          <div class="text-[10px] text-stone-400">引分</div>
+          <div id="stat-draws" class="text-xl font-black text-stone-200">0</div>
+        </div>
+      </div>
+      <div>
+        <div class="mb-2 text-xs font-bold tracking-wider text-amber-300">直近の対戦履歴</div>
+        <div id="stat-history-list" class="flex flex-col gap-1.5 text-xs"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= SETTINGS MODAL ======================= -->
+  <div id="modal-settings" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 p-4">
+    <div class="lacquer-panel flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl p-5 custom-scroll">
+      <div class="flex items-center justify-between border-b border-amber-500/30 pb-3">
+        <h3 class="font-serif-jp text-xl font-black text-[#f3d97d]">設定</h3>
+        <button data-close-modal="modal-settings" class="btn-ghost rounded-lg px-3 py-1 text-xs font-bold">閉じる</button>
+      </div>
+
+      <div class="flex flex-col gap-4 text-sm">
+        <div>
+          <div class="mb-1 flex justify-between">
+            <span class="font-bold text-amber-100">音量</span>
+            <span id="label-volume" class="text-amber-300">70%</span>
+          </div>
+          <input id="setting-volume" type="range" min="0" max="100" value="70" class="w-full accent-amber-400" />
+        </div>
+
+        <div>
+          <div class="mb-1 flex justify-between">
+            <span class="font-bold text-amber-100">試合時間（初期設定）</span>
+            <span id="label-match-time" class="text-amber-300">180秒</span>
+          </div>
+          <select id="setting-match-time" class="w-full rounded-xl border border-amber-500/40 bg-black/50 px-3 py-2 text-sm text-amber-100">
+            <option value="60">1分（60秒）</option>
+            <option value="120">2分（120秒）</option>
+            <option value="180" selected>3分（180秒・標準）</option>
+            <option value="300">5分（300秒）</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="mb-1 flex justify-between">
+            <span class="font-bold text-amber-100">タイミング判定基準（誤差許容）</span>
+            <span id="label-tolerance" class="text-amber-300">標準</span>
+          </div>
+          <select id="setting-tolerance" class="w-full rounded-xl border border-amber-500/40 bg-black/50 px-3 py-2 text-sm text-amber-100">
+            <option value="strict">厳格（競技向け）</option>
+            <option value="normal" selected>標準（バランス）</option>
+            <option value="relaxed">緩和（初心者向け）</option>
+          </select>
+          <p class="mt-1 text-[11px] text-stone-400">※公平性のため、試合中は変更できません。</p>
+        </div>
+      </div>
+
+      <button id="btn-save-settings" class="btn-gold rounded-xl py-2.5 text-sm font-black tracking-wider">設定を保存</button>
+    </div>
+  </div>
+
+  <!-- ======================= SAVE DATA MANAGEMENT MODAL ======================= -->
+  <div id="modal-save" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 p-4">
+    <div class="lacquer-panel flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl p-5 custom-scroll">
+      <div class="flex items-center justify-between border-b border-amber-500/30 pb-3">
+        <h3 class="font-serif-jp text-xl font-black text-[#f3d97d]">セーブデータ管理</h3>
+        <button data-close-modal="modal-save" class="btn-ghost rounded-lg px-3 py-1 text-xs font-bold">閉じる</button>
+      </div>
+      <p class="text-xs leading-relaxed text-stone-300">
+        セーブデータはブラウザのIndexedDBにバージョン管理付きで安全に保存されます。アップデート時も既存データは維持されます。
+      </p>
+      <div class="grid grid-cols-2 gap-3">
+        <button id="btn-export-save" class="btn-gold rounded-xl py-2.5 text-xs font-black">JSONバックアップ出力</button>
+        <button id="btn-import-save" class="btn-ghost rounded-xl py-2.5 text-xs font-bold text-amber-100">バックアップ読込</button>
+      </div>
+      <textarea id="save-json-area" rows="5" placeholder="ここにエクスポートされたJSONが表示されます。インポート時はJSONを貼り付けて「バックアップ読込」を押してください。" class="w-full rounded-xl border border-amber-500/30 bg-black/50 p-3 font-mono text-[11px] text-amber-100 outline-none"></textarea>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!--                           APPLICATION LOGIC                               -->
+  <!-- ========================================================================= -->
+  <script>
+    (() => {
+      'use strict';
+
+      /* -----------------------------------------------------------------------
+       * 1. Toast Notification Utility (No alert()/confirm() ever used)
+       * ----------------------------------------------------------------------- */
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        const colors = {
+          info: 'border-amber-500/60 text-amber-100',
+          success: 'border-emerald-500/70 text-emerald-200',
+          error: 'border-red-500/80 text-red-200'
+        };
+        el.className = `lacquer-panel rounded-full border px-4 py-2 text-xs font-bold shadow-xl transition-all duration-300 ${colors[type] || colors.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(-8px)';
+          setTimeout(() => el.remove(), 320);
+        }, 2600);
+      }
+
+      /* -----------------------------------------------------------------------
+       * 2. Procedural Audio Engine (Web Audio API)
+       * ----------------------------------------------------------------------- */
+      class AudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.volume = 0.7;
+          this.muted = false;
+        }
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+        setVolume(vol) {
+          this.volume = Math.max(0, Math.min(1, vol));
+        }
+        setMuted(m) {
+          this.muted = Boolean(m);
+        }
+        _gainVal(mult = 1) {
+          return this.muted ? 0 : this.volume * mult;
+        }
+        playClick() {
+          this.init();
+          if (!this.ctx || this.muted) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(220, now + 0.06);
+          gain.gain.setValueAtTime(this._gainVal(0.22), now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+          osc.connect(gain).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.075);
+        }
+        playHyoshigi() {
+          // Wooden clapper for match start/end
+          this.init();
+          if (!this.ctx || this.muted) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const osc2 = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc2.type = 'triangle';
+          osc.frequency.setValueAtTime(980, now);
+          osc.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+          osc2.frequency.setValueAtTime(1480, now);
+          osc2.frequency.exponentialRampToValueAtTime(760, now + 0.07);
+          gain.gain.setValueAtTime(this._gainVal(0.42), now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          osc.connect(gain);
+          osc2.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc2.start(now);
+          osc.stop(now + 0.24);
+          osc2.stop(now + 0.24);
+        }
+        playWhoosh() {
+          this.init();
+          if (!this.ctx || this.muted) return;
+          const now = this.ctx.currentTime;
+          const bufLen = this.ctx.sampleRate * 0.18;
+          const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buf;
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(600, now);
+          filter.frequency.exponentialRampToValueAtTime(2200, now + 0.15);
+          filter.Q.value = 1.6;
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(this._gainVal(0.32), now + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          noise.connect(filter).connect(gain).connect(this.ctx.destination);
+          noise.start(now);
+        }
+        playMenStrike() {
+          this.init();
+          if (!this.ctx || this.muted) return;
+          const now = this.ctx.currentTime;
+          // Sharp bamboo clack + low Men impact
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(1150, now);
+          osc.frequency.exponentialRampToValueAtTime(280, now + 0.06);
+          gain.gain.setValueAtTime(this._gainVal(0.4), now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          osc.connect(gain).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.1);
+
+          const thump = this.ctx.createOscillator();
+          const tGain = this.ctx.createGain();
+          thump.type = 'sine';
+          thump.frequency.setValueAtTime(150, now);
+          thump.frequency.exponentialRampToValueAtTime(48, now + 0.18);
+          tGain.gain.setValueAtTime(this._gainVal(0.55), now);
+          tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+          thump.connect(tGain).connect(this.ctx.destination);
+          thump.start(now);
+          thump.stop(now + 0.22);
+        }
+        playParry() {
+          this.init();
+          if (!this.ctx || this.muted) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(1850, now);
+          osc.frequency.exponentialRampToValueAtTime(720, now + 0.08);
+          gain.gain.setValueAtTime(this._gainVal(0.42), now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          osc.connect(gain).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.13);
+        }
+        playFootwork() {
+          this.init();
+          if (!this.ctx || this.muted) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(95, now);
+          osc.frequency.exponentialRampToValueAtTime(42, now + 0.07);
+          gain.gain.setValueAtTime(this._gainVal(0.22), now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+          osc.connect(gain).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.09);
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+       * 3. Versioned Save Manager (IndexedDB + LocalStorage fallback)
+       * ----------------------------------------------------------------------- */
+      class SaveManager {
+        constructor() {
+          this.dbName = 'KendoBattleDB';
+          this.storeName = 'saveData';
+          this.schemaVersion = 1;
+          this.db = null;
+          this.data = this.defaultData();
+        }
+        defaultData() {
+          return {
+            version: this.schemaVersion,
+            stats: { total: 0, wins: 0, losses: 0, draws: 0 },
+            history: [],
+            settings: {
+              difficulty: 'intermediate',
+              volume: 70,
+              muted: false,
+              matchTime: 180,
+              tolerance: 'normal'
+            },
+            unlocks: { dojos: ['classic'], characters: ['standard'] },
+            updatedAt: new Date().toISOString()
+          };
+        }
+        migrate(raw) {
+          const def = this.defaultData();
+          if (!raw || typeof raw !== 'object') return def;
+          return {
+            ...def,
+            ...raw,
+            version: this.schemaVersion,
+            stats: { ...def.stats, ...(raw.stats || {}) },
+            settings: { ...def.settings, ...(raw.settings || {}) },
+            unlocks: { ...def.unlocks, ...(raw.unlocks || {}) },
+            history: Array.isArray(raw.history) ? raw.history.slice(0, 30) : []
+          };
+        }
+        async init() {
+          try {
+            this.db = await new Promise((resolve, reject) => {
+              const req = indexedDB.open(this.dbName, 1);
+              req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(this.storeName)) {
+                  db.createObjectStore(this.storeName);
+                }
+              };
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () => reject(req.error);
+            });
+            const loaded = await new Promise((resolve, reject) => {
+              const tx = this.db.transaction(this.storeName, 'readonly');
+              const req = tx.objectStore(this.storeName).get('profile');
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () => reject(req.error);
+            });
+            if (loaded) {
+              this.data = this.migrate(loaded);
+            } else {
+              const ls = localStorage.getItem('kendo_battle_save_v1');
+              if (ls) this.data = this.migrate(JSON.parse(ls));
+              await this.save();
+            }
+          } catch (err) {
+            try {
+              const ls = localStorage.getItem('kendo_battle_save_v1');
+              if (ls) this.data = this.migrate(JSON.parse(ls));
+            } catch (e) {
+              showToast('セーブデータの読込に失敗しました', 'error');
+            }
+          }
+          return this.data;
+        }
+        async save() {
+          this.data.updatedAt = new Date().toISOString();
+          try {
+            localStorage.setItem('kendo_battle_save_v1', JSON.stringify(this.data));
+          } catch (e) {}
+          if (this.db) {
+            try {
+              await new Promise((resolve, reject) => {
+                const tx = this.db.transaction(this.storeName, 'readwrite');
+                const req = tx.objectStore(this.storeName).put(this.data, 'profile');
+                req.onsuccess = () => resolve();
+                req.onerror = () => reject(req.error);
+              });
+            } catch (err) {
+              showToast('セーブデータの保存に失敗しました', 'error');
+            }
+          }
+        }
+        recordMatch(entry) {
+          this.data.stats.total += 1;
+          if (entry.result === 'win') this.data.stats.wins += 1;
+          else if (entry.result === 'loss') this.data.stats.losses += 1;
+          else this.data.stats.draws += 1;
+          this.data.history.unshift({
+            date: new Date().toLocaleDateString('ja-JP'),
+            mode: entry.mode,
+            result: entry.result,
+            score: entry.score
+          });
+          this.data.history = this.data.history.slice(0, 30);
+          this.save();
+        }
+        exportJSON() {
+          return JSON.stringify(this.data, null, 2);
+        }
+        async importJSON(text) {
+          const parsed = JSON.parse(text);
+          this.data = this.migrate(parsed);
+          await this.save();
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+       * 4. Procedural 3D Fighter Model (Kendogi, Hakama, Men, Kote, Do, Tare, Shinai)
+       * ----------------------------------------------------------------------- */
+      class FighterModel {
+        constructor(side = 'left') {
+          this.side = side; // 'left' (Player/Red) or 'right' (Opponent/White)
+          this.group = new THREE.Group();
+          this.baseX = side === 'left' ? -1.85 : 1.85;
+          this.dir = side === 'left' ? 1 : -1;
+          this.animState = 'idle';
+          this.animTime = 0;
+
+          // Materials
+          const giColor = side === 'left' ? 0x1b2b4a : 0x121826;
+          const hakamaColor = side === 'left' ? 0x16243d : 0x0d121c;
+          const boguColor = 0x141418;
+          const accentColor = side === 'left' ? 0xb91c1c : 0xe5e7eb;
+
+          const matGi = new THREE.MeshStandardMaterial({ color: giColor, roughness: 0.82 });
+          const matHakama = new THREE.MeshStandardMaterial({ color: hakamaColor, roughness: 0.85 });
+          const matBogu = new THREE.MeshStandardMaterial({ color: boguColor, roughness: 0.45, metalness: 0.25 });
+          const matDo = new THREE.MeshStandardMaterial({ color: side === 'left' ? 0x261614 : 0x11151e, roughness: 0.28, metalness: 0.35 });
+          const matMetal = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.3, metalness: 0.85 });
+          const matBamboo = new THREE.MeshStandardMaterial({ color: 0xd8b47c, roughness: 0.55 });
+          const matLeather = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.7 });
+          const matAccent = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.6 });
+
+          // Lower body (Hakama)
+          this.hakama = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 1.05, 16), matHakama);
+          this.hakama.position.y = 0.54;
+          this.hakama.castShadow = true;
+          this.hakama.receiveShadow = true;
+          this.group.add(this.hakama);
+
+          // Upper body pivot (for bending/bowing/lunging)
+          this.torsoPivot = new THREE.Group();
+          this.torsoPivot.position.y = 1.02;
+          this.group.add(this.torsoPivot);
+
+          // Tare (waist guard)
+          const tare = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.32, 0.42), matBogu);
+          tare.position.y = 0.08;
+          tare.castShadow = true;
+          this.torsoPivot.add(tare);
+
+          // Do (chest guard)
+          const doGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.29, 0.58, 16), matDo);
+          doGuard.position.y = 0.44;
+          doGuard.castShadow = true;
+          this.torsoPivot.add(doGuard);
+
+          // Tasuki / Identification ribbon on back
+          const tasuki = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, 0.06), matAccent);
+          tasuki.position.set(-0.28, 0.46, 0);
+          this.torsoPivot.add(tasuki);
+
+          // Shoulders & Arms pivot
+          this.armPivot = new THREE.Group();
+          this.armPivot.position.set(0.18, 0.58, 0);
+          this.torsoPivot.add(this.armPivot);
+
+          const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.085, 0.48, 12), matGi);
+          leftArm.position.set(0.16, -0.1, 0.2);
+          leftArm.rotation.z = Math.PI / 2.6;
+          leftArm.castShadow = true;
+          this.armPivot.add(leftArm);
+
+          const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.085, 0.48, 12), matGi);
+          rightArm.position.set(0.16, -0.1, -0.2);
+          rightArm.rotation.z = Math.PI / 2.6;
+          rightArm.castShadow = true;
+          this.armPivot.add(rightArm);
+
+          // Kote (gauntlets)
+          const koteL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.14), matBogu);
+          koteL.position.set(0.42, -0.15, 0.1);
+          this.armPivot.add(koteL);
+          const koteR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.14), matBogu);
+          koteR.position.set(0.42, -0.15, -0.1);
+          this.armPivot.add(koteR);
+
+          // Shinai (bamboo sword) attached to armPivot
+          this.shinaiGroup = new THREE.Group();
+          this.shinaiGroup.position.set(0.44, -0.14, 0);
+          this.shinaiGroup.rotation.z = -0.35; // Chudan-no-kamae angle
+          this.armPivot.add(this.shinaiGroup);
+
+          const tsuka = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.028, 0.42, 10), matLeather);
+          tsuka.rotation.z = -Math.PI / 2;
+          tsuka.position.x = 0.05;
+          this.shinaiGroup.add(tsuka);
+
+          const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.02, 16), matLeather);
+          tsuba.rotation.z = -Math.PI / 2;
+          tsuba.position.x = 0.27;
+          this.shinaiGroup.add(tsuba);
+
+          const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.024, 1.38, 10), matBamboo);
+          blade.rotation.z = -Math.PI / 2;
+          blade.position.x = 0.96;
+          blade.castShadow = true;
+          this.shinaiGroup.add(blade);
+
+          // Head & Men (Helmet with metal grille)
+          const head = new THREE.Group();
+          head.position.set(0, 0.96, 0);
+          this.torsoPivot.add(head);
+
+          const menDome = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 14), matBogu);
+          menDome.scale.set(1.05, 1.08, 0.96);
+          menDome.castShadow = true;
+          head.add(menDome);
+
+          // Mengane (protective grille facing opponent)
+          for (let i = -2; i <= 2; i++) {
+            const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.26, 6), matMetal);
+            bar.position.set(0.21, -0.02, i * 0.045);
+            head.add(bar);
+          }
+
+          // Foot discs for grounding silhouette
+          const footL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.14), matLeather);
+          footL.position.set(0.18, 0.04, 0.16);
+          this.group.add(footL);
+          const footR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.14), matLeather);
+          footR.position.set(-0.18, 0.04, -0.16);
+          this.group.add(footR);
+
+          this.group.position.set(this.baseX, 0, 0);
+          this.group.rotation.y = side === 'left' ? 0 : Math.PI;
+        }
+
+        setAnim(state) {
+          this.animState = state;
+          this.animTime = 0;
+        }
+
+        update(dt, globalTime) {
+          this.animTime += dt;
+          const phase = this.side === 'left' ? 0 : Math.PI * 0.85;
+
+          // Defaults
+          let xOffset = 0;
+          let bobY = Math.sin(globalTime * 2.2 + phase) * 0.025;
+          let torsoTilt = 0.05;
+          let armRotZ = Math.sin(globalTime * 1.9 + phase) * 0.035;
+          let shinaiRotZ = -0.35 + Math.sin(globalTime * 2.4 + phase) * 0.03;
+
+          if (this.animState === 'idle') {
+            xOffset = Math.sin(globalTime * 0.9 + phase) * 0.08;
+          } else if (this.animState === 'attack') {
+            const p = Math.min(1, this.animTime / 0.45);
+            const lunge = p < 0.45 ? p / 0.45 : 1 - (p - 0.45) / 0.55;
+            xOffset = lunge * 1.35 * this.dir;
+            torsoTilt = 0.22 * lunge;
+            armRotZ = p < 0.28 ? 0.95 * (p / 0.28) : 0.95 - 1.45 * ((p - 0.28) / 0.72);
+            shinaiRotZ = p < 0.28 ? 0.45 : -0.95;
+            if (this.animTime > 0.75) this.setAnim('idle');
+          } else if (this.animState === 'defend') {
+            const p = Math.min(1, this.animTime / 0.65);
+            xOffset = -0.18 * this.dir * Math.sin(p * Math.PI);
+            torsoTilt = -0.08;
+            armRotZ = 0.65;
+            shinaiRotZ = 0.75; // Raised diagonal block
+            if (this.animTime > 0.9) this.setAnim('idle');
+          } else if (this.animState === 'hit') {
+            const p = Math.min(1, this.animTime / 0.6);
+            xOffset = -0.45 * this.dir * Math.sin(p * Math.PI);
+            torsoTilt = -0.28 * Math.sin(p * Math.PI);
+            armRotZ = -0.25;
+            shinaiRotZ = -0.7;
+            if (this.animTime > 0.85) this.setAnim('idle');
+          } else if (this.animState === 'win') {
+            armRotZ = 0.25 + Math.sin(globalTime * 4) * 0.06;
+            shinaiRotZ = 0.2;
+          } else if (this.animState === 'bow') {
+            const p = Math.min(1, this.animTime / 0.8);
+            torsoTilt = 0.45 * Math.sin(p * Math.PI);
+            if (this.animTime > 0.85) this.setAnim('idle');
+          }
+
+          this.group.position.x = THREE.MathUtils.lerp(this.group.position.x, this.baseX + xOffset, 0.16);
+          this.torsoPivot.position.y = 1.02 + bobY;
+          this.torsoPivot.rotation.z = THREE.MathUtils.lerp(this.torsoPivot.rotation.z, torsoTilt, 0.18);
+          this.armPivot.rotation.z = THREE.MathUtils.lerp(this.armPivot.rotation.z, armRotZ, 0.2);
+          this.shinaiGroup.rotation.z = THREE.MathUtils.lerp(this.shinaiGroup.rotation.z, shinaiRotZ, 0.22);
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+       * 5. 3D Dojo Scene & Dynamic Camera System
+       * ----------------------------------------------------------------------- */
+      class DojoScene {
+        constructor(container) {
+          this.container = container;
+          this.scene = new THREE.Scene();
+          this.scene.background = new THREE.Color(0x1a1410);
+          this.scene.fog = new THREE.FogExp2(0x1a1410, 0.032);
+
+          this.camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 100);
+          this.camera.position.set(0, 2.35, 7.6);
+          this.camTarget = new THREE.Vector3(0, 1.45, 0);
+          this.camMode = 'idle'; // 'idle', 'action', 'defense', 'timing'
+
+          this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+          this.renderer.setSize(window.innerWidth, window.innerHeight);
+          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+          this.renderer.shadowMap.enabled = true;
+          this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          container.appendChild(this.renderer.domElement);
+
+          this.buildLighting();
+          this.buildDojo();
+          this.buildDust();
+
+          this.p1 = new FighterModel('left');
+          this.p2 = new FighterModel('right');
+          this.scene.add(this.p1.group);
+          this.scene.add(this.p2.group);
+
+          window.addEventListener('resize', () => this.onResize());
+        }
+
+        buildLighting() {
+          const hemi = new THREE.HemisphereLight(0xfff1d6, 0x3b281a, 0.7);
+          this.scene.add(hemi);
+
+          const sun = new THREE.DirectionalLight(0xffedd5, 1.25);
+          sun.position.set(4.5, 9, 5.5);
+          sun.castShadow = true;
+          sun.shadow.mapSize.width = 1024;
+          sun.shadow.mapSize.height = 1024;
+          sun.shadow.camera.near = 1;
+          sun.shadow.camera.far = 26;
+          sun.shadow.camera.left = -7;
+          sun.shadow.camera.right = 7;
+          sun.shadow.camera.top = 7;
+          sun.shadow.camera.bottom = -7;
+          this.scene.add(sun);
+
+          const rim = new THREE.PointLight(0xf3d97d, 0.55, 18);
+          rim.position.set(-5, 4, -4);
+          this.scene.add(rim);
+        }
+
+        buildDojo() {
+          // Polished wooden plank floor using procedural CanvasTexture
+          const fCanvas = document.createElement('canvas');
+          fCanvas.width = 512;
+          fCanvas.height = 512;
+          const ctx = fCanvas.getContext('2d');
+          ctx.fillStyle = '#6f4e32';
+          ctx.fillRect(0, 0, 512, 512);
+          for (let i = 0; i < 16; i++) {
+            const y = i * 32;
+            const shade = 95 + (i % 3) * 14 + Math.random() * 10;
+            ctx.fillStyle = `rgb(${shade + 24}, ${shade - 4}, ${shade - 32})`;
+            ctx.fillRect(0, y, 512, 30);
+            ctx.fillStyle = 'rgba(30,18,10,0.45)';
+            ctx.fillRect(0, y + 30, 512, 2);
+          }
+          const floorTex = new THREE.CanvasTexture(fCanvas);
+          floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+          floorTex.repeat.set(4, 3);
+
+          const floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(24, 18),
+            new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.32, metalness: 0.08 })
+          );
+          floor.rotation.x = -Math.PI / 2;
+          floor.receiveShadow = true;
+          this.scene.add(floor);
+
+          // Court boundary line (white tape)
+          const lineMat = new THREE.MeshBasicMaterial({ color: 0xeee8d5 });
+          const courtW = 9.2, courtD = 6.2;
+          const addLine = (w, d, x, z) => {
+            const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineMat);
+            m.rotation.x = -Math.PI / 2;
+            m.position.set(x, 0.008, z);
+            this.scene.add(m);
+          };
+          addLine(courtW, 0.07, 0, courtD / 2);
+          addLine(courtW, 0.07, 0, -courtD / 2);
+          addLine(0.07, courtD, -courtW / 2, 0);
+          addLine(0.07, courtD, courtW / 2, 0);
+          // Start lines
+          addLine(0.07, 0.7, -1.5, 0);
+          addLine(0.07, 0.7, 1.5, 0);
+
+          // Back wood wall & Shoji-style sunlit panels
+          const wallMat = new THREE.MeshStandardMaterial({ color: 0x3b281c, roughness: 0.8 });
+          const backWall = new THREE.Mesh(new THREE.BoxGeometry(24, 7.5, 0.4), wallMat);
+          backWall.position.set(0, 3.75, -6.5);
+          this.scene.add(backWall);
+
+          const shojiMat = new THREE.MeshBasicMaterial({ color: 0xf6e9cc });
+          for (let i = -3; i <= 3; i++) {
+            const win = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 3.0), shojiMat);
+            win.position.set(i * 2.8, 3.4, -6.28);
+            this.scene.add(win);
+          }
+
+          // Vertical pillars & overhead beams
+          const beamMat = new THREE.MeshStandardMaterial({ color: 0x241710, roughness: 0.75 });
+          for (let i = -4; i <= 4; i += 2) {
+            const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 7.5, 0.32), beamMat);
+            pillar.position.set(i * 2.4, 3.75, -6.2);
+            this.scene.add(pillar);
+          }
+          const topBeam = new THREE.Mesh(new THREE.BoxGeometry(24, 0.45, 0.55), beamMat);
+          topBeam.position.set(0, 6.2, -6.1);
+          this.scene.add(topBeam);
+        }
+
+        buildDust() {
+          const count = 90;
+          const pos = new Float32Array(count * 3);
+          for (let i = 0; i < count; i++) {
+            pos[i * 3] = (Math.random() - 0.5) * 14;
+            pos[i * 3 + 1] = Math.random() * 5.5 + 0.5;
+            pos[i * 3 + 2] = (Math.random() - 0.5) * 10;
+          }
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+          this.dust = new THREE.Points(
+            geo,
+            new THREE.PointsMaterial({ color: 0xfff3c4, size: 0.045, transparent: true, opacity: 0.45 })
+          );
+          this.scene.add(this.dust);
+        }
+
+        setCameraMode(mode) {
+          this.camMode = mode;
+        }
+
+        onResize() {
+          this.camera.aspect = window.innerWidth / window.innerHeight;
+          this.camera.updateProjectionMatrix();
+          this.renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        update(dt, elapsed) {
+          this.p1.update(dt, elapsed);
+          this.p2.update(dt, elapsed);
+
+          if (this.dust) {
+            this.dust.rotation.y = elapsed * 0.025;
+          }
+
+          // Dynamic camera targets based on combat phase
+          let tx = 0, ty = 2.25, tz = 7.6;
+          if (this.camMode === 'idle') {
+            tx = Math.sin(elapsed * 0.35) * 1.15;
+            ty = 2.15 + Math.sin(elapsed * 0.25) * 0.14;
+            tz = 7.4 + Math.cos(elapsed * 0.22) * 0.45;
+          } else if (this.camMode === 'action') {
+            tx = Math.sin(elapsed * 1.5) * 0.25;
+            ty = 1.95;
+            tz = 5.45;
+          } else if (this.camMode === 'defense') {
+            tx = -0.35;
+            ty = 2.1;
+            tz = 6.3;
+          } else if (this.camMode === 'timing') {
+            tx = 0;
+            ty = 2.25;
+            tz = 7.8;
+          }
+
+          this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, tx, 0.055);
+          this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, ty, 0.055);
+          this.camera.position.z = THREE.MathUtils.lerp(this.camera.position.z, tz, 0.055);
+          this.camera.lookAt(this.camTarget);
+
+          this.renderer.render(this.scene, this.camera);
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+       * 6. Precision Timing Bar System (Two-stage Tap/Click, Normalized 0..1)
+       * ----------------------------------------------------------------------- */
+      class TimingSystem {
+        constructor(audio) {
+          this.audio = audio;
+          this.elScreen = document.getElementById('screen-timing');
+          this.elTitle = document.getElementById('timing-title');
+          this.elInstr = document.getElementById('timing-instruction');
+          this.elTarget = document.getElementById('timing-target');
+          this.elCursor = document.getElementById('timing-cursor');
+          this.elZoneGood = document.getElementById('timing-zone-good');
+          this.elZoneGreat = document.getElementById('timing-zone-great');
+          this.elStage = document.getElementById('timing-stage-badge');
+          this.elResult = document.getElementById('timing-result-badge');
+          this.elBtn = document.getElementById('btn-timing-tap');
+          this.elTrack = document.getElementById('timing-bar-track');
+
+          this.state = 'idle'; // 'idle' | 'waiting' | 'moving' | 'done'
+          this.targetPos = 0.5;
+          this.cursorPos = 0;
+          this.dir = 1;
+          this.speed = 1.05;
+          this.lastTap = 0;
+          this.resolveFn = null;
+          this.toleranceKey = 'normal';
+
+          const handleTap = (e) => {
+            e.preventDefault();
+            this.onTap();
+          };
+          this.elBtn.addEventListener('click', handleTap);
+          this.elTrack.addEventListener('click', handleTap);
+        }
+
+        getThresholds() {
+          if (this.toleranceKey === 'strict') return { perfect: 0.025, great: 0.055, good: 0.095 };
+          if (this.toleranceKey === 'relaxed') return { perfect: 0.05, great: 0.1, good: 0.17 };
+          return { perfect: 0.035, great: 0.075, good: 0.13 };
+        }
+
+        open(titleText, toleranceKey = 'normal', speedMult = 1.0) {
+          this.toleranceKey = toleranceKey;
+          this.targetPos = 0.16 + Math.random() * 0.68;
+          this.cursorPos = 0;
+          this.dir = 1;
+          this.speed = (0.85 + Math.random() * 0.45) * speedMult;
+          this.state = 'waiting';
+          this.lastTap = performance.now();
+
+          const th = this.getThresholds();
+          this.elTitle.textContent = titleText;
+          this.elInstr.textContent = '1回目のタップで開始、赤い線に重なった瞬間に2回目のタップで停止！';
+          this.elStage.textContent = '待機中：タップで開始';
+          this.elResult.textContent = '';
+          this.elBtn.textContent = 'タップして開始';
+          this.elBtn.disabled = false;
+
+          this.elTarget.style.left = `${this.targetPos * 100}%`;
+          this.elCursor.style.left = `0%`;
+          this.elZoneGood.style.left = `${Math.max(0, this.targetPos - th.good) * 100}%`;
+          this.elZoneGood.style.width = `${Math.min(1, th.good * 2) * 100}%`;
+          this.elZoneGreat.style.left = `${Math.max(0, this.targetPos - th.great) * 100}%`;
+          this.elZoneGreat.style.width = `${Math.min(1, th.great * 2) * 100}%`;
+
+          this.elScreen.classList.remove('hidden');
+          this.elScreen.classList.add('flex');
+
+          return new Promise((resolve) => {
+            this.resolveFn = resolve;
+          });
+        }
+
+        onTap() {
+          const now = performance.now();
+          if (now - this.lastTap < 160) return; // Debounce accidental double-taps
+          this.lastTap = now;
+
+          if (this.state === 'waiting') {
+            this.audio.playClick();
+            this.state = 'moving';
+            this.elStage.textContent = '移動中：赤い線で停止！';
+            this.elBtn.textContent = 'ここで止める！';
+          } else if (this.state === 'moving') {
+            this.state = 'done';
+            this.elBtn.disabled = true;
+            const error = Math.abs(this.cursorPos - this.targetPos);
+            const th = this.getThresholds();
+            let rank = 'MISS';
+            if (error <= th.perfect) rank = 'PERFECT';
+            else if (error <= th.great) rank = 'GREAT';
+            else if (error <= th.good) rank = 'GOOD';
+
+            this.audio.playParry();
+            this.elStage.textContent = `誤差: ${(error * 100).toFixed(1)}%`;
+            this.elResult.textContent = rank;
+
+            setTimeout(() => {
+              this.elScreen.classList.add('hidden');
+              this.elScreen.classList.remove('flex');
+              if (this.resolveFn) {
+                const fn = this.resolveFn;
+                this.resolveFn = null;
+                fn({ error, rank });
+              }
+            }, 680);
+          }
+        }
+
+        update(dt) {
+          if (this.state !== 'moving') return;
+          this.cursorPos += this.dir * this.speed * dt;
+          if (this.cursorPos >= 1) {
+            this.cursorPos = 1;
+            this.dir = -1;
+          } else if (this.cursorPos <= 0) {
+            this.cursorPos = 0;
+            this.dir = 1;
+          }
+          this.elCursor.style.left = `${this.cursorPos * 100}%`;
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+       * 7. Main Game Controller & Match Flow
+       * ----------------------------------------------------------------------- */
+      const DIFFICULTY_CONFIG = {
+        beginner:     { label: '初級', menProb: 0.52, minErr: 0.06, maxErr: 0.22 },
+        intermediate: { label: '中級', menProb: 0.60, minErr: 0.03, maxErr: 0.14 },
+        advanced:     { label: '上級', menProb: 0.66, minErr: 0.015, maxErr: 0.085 },
+        master:       { label: '達人', menProb: 0.72, minErr: 0.004, maxErr: 0.048 }
+      };
+
+      const audio = new AudioEngine();
+      const saveMgr = new SaveManager();
+      const scene = new DojoScene(document.getElementById('game-canvas-container'));
+      const timing = new TimingSystem(audio);
+
+      const state = {
+        inMatch: false,
+        mode: 'cpu', // 'cpu' | 'local2p'
+        difficulty: 'intermediate',
+        p1Score: 0,
+        p2Score: 0,
+        p1DefSuccess: 0,
+        draws: 0,
+        timerRemaining: 180,
+        busy: false,
+        localTurn: 1,
+        localP1Choice: null
+      };
+
+      const els = {
+        screenMenu: document.getElementById('screen-menu'),
+        screenHud: document.getElementById('screen-hud'),
+        hudP1Name: document.getElementById('hud-p1-name'),
+        hudP2Name: document.getElementById('hud-p2-name'),
+        hudP1Score: document.getElementById('hud-p1-score'),
+        hudP2Score: document.getElementById('hud-p2-score'),
+        hudP1Dots: document.getElementById('hud-p1-dots'),
+        hudP2Dots: document.getElementById('hud-p2-dots'),
+        hudTimer: document.getElementById('hud-timer'),
+        hudBanner: document.getElementById('hud-banner'),
+        hudSubBanner: document.getElementById('hud-sub-banner'),
+        hudActionPanel: document.getElementById('hud-action-panel'),
+        hudTurnPrompt: document.getElementById('hud-turn-prompt'),
+        btnMen: document.getElementById('btn-action-men'),
+        btnDefend: document.getElementById('btn-action-defend'),
+        modalResult: document.getElementById('modal-result')
+      };
+
+      function showBanner(text, sub = '', duration = 1450) {
+        els.hudBanner.textContent = text;
+        els.hudBanner.classList.remove('hidden', 'banner-animate');
+        void els.hudBanner.offsetWidth;
+        els.hudBanner.classList.add('banner-animate');
+        if (sub) {
+          els.hudSubBanner.textContent = sub;
+          els.hudSubBanner.classList.remove('hidden');
+        } else {
+          els.hudSubBanner.classList.add('hidden');
+        }
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            els.hudBanner.classList.add('hidden');
+            els.hudSubBanner.classList.add('hidden');
+            resolve();
+          }, duration);
+        });
+      }
+
+      function updateHudScores() {
+        els.hudP1Score.textContent = String(state.p1Score);
+        els.hudP2Score.textContent = String(state.p2Score);
+        const p1Dots = els.hudP1Dots.querySelectorAll('.ippon-dot');
+        const p2Dots = els.hudP2Dots.querySelectorAll('.ippon-dot');
+        p1Dots.forEach((d, i) => d.classList.toggle('red-filled', i < state.p1Score));
+        p2Dots.forEach((d, i) => d.classList.toggle('white-filled', i < state.p2Score));
+      }
+
+      function formatTime(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+      }
+
+      function simulateCpuError(diffKey) {
+        const cfg = DIFFICULTY_CONFIG[diffKey] || DIFFICULTY_CONFIG.intermediate;
+        return cfg.minErr + Math.random() * (cfg.maxErr - cfg.minErr);
+      }
+
+      function getGoodThreshold() {
+        return timing.getThresholds().good;
+      }
+
+      function setActionButtonsEnabled(enabled) {
+        els.btnMen.disabled = !enabled;
+        els.btnDefend.disabled = !enabled;
+        els.hudActionPanel.style.opacity = enabled ? '1' : '0.4';
+      }
+
+      function startMatch(mode) {
+        audio.init();
+        audio.playHyoshigi();
+        state.mode = mode;
+        state.difficulty = document.getElementById('menu-difficulty').value;
+        state.inMatch = true;
+        state.busy = true;
+        state.p1Score = 0;
+        state.p2Score = 0;
+        state.p1DefSuccess = 0;
+        state.draws = 0;
+        state.localTurn = 1;
+        state.localP1Choice = null;
+        state.timerRemaining = saveMgr.data.settings.matchTime || 180;
+
+        els.hudP1Name.textContent = mode === 'local2p' ? '1P（赤）' : 'あなた（赤）';
+        els.hudP2Name.textContent = mode === 'local2p' ? '2P（白）' : `CPU・${DIFFICULTY_CONFIG[state.difficulty].label}（白）`;
+        els.hudTurnPrompt.textContent = mode === 'local2p' ? '1P（赤）の技を選択' : '技を選択してください';
+        updateHudScores();
+        els.hudTimer.textContent = formatTime(state.timerRemaining);
+
+        els.screenMenu.classList.add('hidden');
+        els.modalResult.classList.add('hidden');
+        els.modalResult.classList.remove('flex');
+        els.screenHud.classList.remove('hidden');
+        els.screenHud.classList.add('flex');
+
+        scene.setCameraMode('idle');
+        scene.p1.setAnim('bow');
+        scene.p2.setAnim('bow');
+        setActionButtonsEnabled(false);
+
+        showBanner('始め！', '三本勝負', 1400).then(() => {
+          state.busy = false;
+          setActionButtonsEnabled(true);
+        });
+      }
+
+      async function resolveRound(p1Choice, p2Choice) {
+        state.busy = true;
+        setActionButtonsEnabled(false);
+
+        // Pattern D: Defend vs Defend
+        if (p1Choice === 'defend' && p2Choice === 'defend') {
+          scene.setCameraMode('defense');
+          scene.p1.setAnim('defend');
+          scene.p2.setAnim('defend');
+          audio.playFootwork();
+          await showBanner('見合い', '双方防御・構え直し', 1350);
+          scene.setCameraMode('idle');
+          state.busy = false;
+          setActionButtonsEnabled(true);
+          return;
+        }
+
+        const tol = saveMgr.data.settings.tolerance || 'normal';
+        const goodTh = getGoodThreshold();
+
+        // Pattern A: Men vs Men (Timing Duel!)
+        if (p1Choice === 'men' && p2Choice === 'men') {
+          scene.setCameraMode('timing');
+          const p1Res = await timing.open(
+            state.mode === 'local2p' ? '1P（赤）：メン勝負！' : 'メン対メン・タイミング勝負！',
+            tol,
+            1.0
+          );
+          let p2Err;
+          if (state.mode === 'local2p') {
+            const p2Res = await timing.open('2P（白）：メン勝負！', tol, 1.0);
+            p2Err = p2Res.error;
+          } else {
+            p2Err = simulateCpuError(state.difficulty);
+          }
+
+          scene.setCameraMode('action');
+          audio.playWhoosh();
+          scene.p1.setAnim('attack');
+          scene.p2.setAnim('attack');
+
+          const diff = p1Res.error - p2Err;
+          if (Math.abs(diff) < 0.012) {
+            state.draws += 1;
+            audio.playParry();
+            await showBanner('引き分け', `誤差 ${(p1Res.error*100).toFixed(1)}% vs ${(p2Err*100).toFixed(1)}%`, 1550);
+          } else if (diff < 0) {
+            state.p1Score += 1;
+            scene.p2.setAnim('hit');
+            audio.playMenStrike();
+            updateHudScores();
+            await showBanner('メンあり！', `赤の一本（${p1Res.rank}）`, 1600);
+          } else {
+            state.p2Score += 1;
+            scene.p1.setAnim('hit');
+            audio.playMenStrike();
+            updateHudScores();
+            await showBanner('メンあり！', `白の一本（誤差 ${(p2Err*100).toFixed(1)}%）`, 1600);
+          }
+        }
+        // Pattern B: Defend vs Men
+        else if (p1Choice === 'defend' && p2Choice === 'men') {
+          scene.setCameraMode('timing');
+          const p1Res = await timing.open(
+            state.mode === 'local2p' ? '1P（赤）：防御判定！' : '相手のメン！防御タイミング！',
+            tol,
+            1.05
+          );
+          scene.setCameraMode('defense');
+          scene.p2.setAnim('attack');
+          audio.playWhoosh();
+
+          if (p1Res.error <= goodTh) {
+            state.p1DefSuccess += 1;
+            scene.p1.setAnim('defend');
+            audio.playParry();
+            await showBanner('防御成功！', `${p1Res.rank}・見事な受け`, 1500);
+          } else {
+            state.p2Score += 1;
+            scene.p1.setAnim('hit');
+            audio.playMenStrike();
+            updateHudScores();
+            await showBanner('メンあり！', '防御失敗・白の一本', 1600);
+          }
+        }
+        // Pattern C: Men vs Defend
+        else if (p1Choice === 'men' && p2Choice === 'defend') {
+          let defErr;
+          if (state.mode === 'local2p') {
+            scene.setCameraMode('timing');
+            const p2Res = await timing.open('2P（白）：防御判定！', tol, 1.05);
+            defErr = p2Res.error;
+          } else {
+            defErr = simulateCpuError(state.difficulty);
+          }
+
+          scene.setCameraMode('action');
+          scene.p1.setAnim('attack');
+          audio.playWhoosh();
+
+          if (defErr <= goodTh) {
+            scene.p2.setAnim('defend');
+            audio.playParry();
+            await showBanner('防御された！', '白の防御成功・構え直し', 1500);
+          } else {
+            state.p1Score += 1;
+            scene.p2.setAnim('hit');
+            audio.playMenStrike();
+            updateHudScores();
+            await showBanner('メンあり！', '攻撃成功・赤の一本', 1600);
+          }
+        }
+
+        // Check match end (First to 2 points)
+        if (state.p1Score >= 2 || state.p2Score >= 2) {
+          finishMatch();
+          return;
+        }
+
+        scene.setCameraMode('idle');
+        if (state.mode === 'local2p') {
+          state.localTurn = 1;
+          els.hudTurnPrompt.textContent = '1P（赤）の技を選択';
+        }
+        state.busy = false;
+        setActionButtonsEnabled(true);
+      }
+
+      function finishMatch() {
+        state.inMatch = false;
+        audio.playHyoshigi();
+        setActionButtonsEnabled(false);
+
+        let result = 'draw';
+        let title = '引き分け';
+        if (state.p1Score > state.p2Score) {
+          result = 'win';
+          title = state.mode === 'local2p' ? '1P（赤）勝利！' : '勝利！';
+          scene.p1.setAnim('win');
+        } else if (state.p2Score > state.p1Score) {
+          result = 'loss';
+          title = state.mode === 'local2p' ? '2P（白）勝利！' : '敗北…';
+          scene.p2.setAnim('win');
+        }
+
+        document.getElementById('result-winner-title').textContent = title;
+        document.getElementById('result-score-summary').textContent = `${state.p1Score} - ${state.p2Score}`;
+        document.getElementById('res-ippon').textContent = String(state.p1Score);
+        document.getElementById('res-def').textContent = String(state.p1DefSuccess);
+        document.getElementById('res-draw').textContent = String(state.draws);
+
+        saveMgr.recordMatch({
+          mode: state.mode === 'local2p' ? 'ローカル2P' : `CPU・${DIFFICULTY_CONFIG[state.difficulty].label}`,
+          result,
+          score: `${state.p1Score}-${state.p2Score}`
+        });
+
+        els.modalResult.classList.remove('hidden');
+        els.modalResult.classList.add('flex');
+      }
+
+      function handleChoice(choice) {
+        if (!state.inMatch || state.busy) return;
+        audio.playClick();
+
+        if (state.mode === 'local2p') {
+          if (state.localTurn === 1) {
+            state.localP1Choice = choice;
+            state.localTurn = 2;
+            els.hudTurnPrompt.textContent = '2P（白）の技を選択';
+            showToast('2P（白）に交代して選択してください', 'info');
+          } else {
+            const p1C = state.localP1Choice;
+            state.localP1Choice = null;
+            resolveRound(p1C, choice);
+          }
+          return;
+        }
+
+        // CPU choice
+        const cfg = DIFFICULTY_CONFIG[state.difficulty] || DIFFICULTY_CONFIG.intermediate;
+        const cpuChoice = Math.random() < cfg.menProb ? 'men' : 'defend';
+        resolveRound(choice, cpuChoice);
+      }
+
+      /* -----------------------------------------------------------------------
+       * 8. UI Event Bindings & Modals
+       * ----------------------------------------------------------------------- */
+      function bindUI() {
+        els.btnMen.addEventListener('click', () => handleChoice('men'));
+        els.btnDefend.addEventListener('click', () => handleChoice('defend'));
+
+        document.getElementById('btn-start-cpu').addEventListener('click', () => startMatch('cpu'));
+        document.getElementById('btn-start-local2p').addEventListener('click', () => {
+          document.getElementById('modal-versus').classList.add('hidden');
+          document.getElementById('modal-versus').classList.remove('flex');
+          startMatch('local2p');
+        });
+
+        document.getElementById('btn-quit-match').addEventListener('click', () => {
+          audio.playClick();
+          state.inMatch = false;
+          els.screenHud.classList.add('hidden');
+          els.screenHud.classList.remove('flex');
+          els.screenMenu.classList.remove('hidden');
+          scene.setCameraMode('idle');
+        });
+
+        document.getElementById('btn-result-rematch').addEventListener('click', () => startMatch(state.mode));
+        document.getElementById('btn-result-menu').addEventListener('click', () => {
+          audio.playClick();
+          els.modalResult.classList.add('hidden');
+          els.modalResult.classList.remove('flex');
+          els.screenHud.classList.add('hidden');
+          els.screenHud.classList.remove('flex');
+          els.screenMenu.classList.remove('hidden');
+        });
+
+        // Mute button
+        const updateMuteIcons = () => {
+          document.getElementById('icon-sound-on').classList.toggle('hidden', audio.muted);
+          document.getElementById('icon-sound-off').classList.toggle('hidden', !audio.muted);
+        };
+        document.getElementById('btn-mute-toggle').addEventListener('click', () => {
+          audio.setMuted(!audio.muted);
+          saveMgr.data.settings.muted = audio.muted;
+          saveMgr.save();
+          updateMuteIcons();
+        });
+
+        // Modal open/close helpers
+        const openModal = (id) => {
+          audio.playClick();
+          const m = document.getElementById(id);
+          m.classList.remove('hidden');
+          m.classList.add('flex');
+        };
+        document.getElementById('btn-open-versus').addEventListener('click', () => openModal('modal-versus'));
+        document.getElementById('btn-open-stats').addEventListener('click', () => {
+          const s = saveMgr.data.stats;
+          document.getElementById('stat-total').textContent = s.total;
+          document.getElementById('stat-wins').textContent = s.wins;
+          document.getElementById('stat-losses').textContent = s.losses;
+          document.getElementById('stat-draws').textContent = s.draws;
+          const list = document.getElementById('stat-history-list');
+          list.innerHTML = '';
+          if (!saveMgr.data.history.length) {
+            list.innerHTML = '<div class="rounded-lg bg-black/30 p-3 text-center text-stone-400">まだ対戦履歴がありません</div>';
+          } else {
+            saveMgr.data.history.forEach((h) => {
+              const row = document.createElement('div');
+              row.className = 'flex items-center justify-between rounded-lg bg-black/40 px-3 py-2';
+              const resLabel = h.result === 'win' ? '勝' : h.result === 'loss' ? '敗' : '分';
+              const resColor = h.result === 'win' ? 'text-red-400' : h.result === 'loss' ? 'text-sky-400' : 'text-amber-200';
+              row.innerHTML = `<span class="text-stone-400">${h.date}</span><span class="font-bold text-amber-100">${h.mode}</span><span class="font-black ${resColor}">${resLabel} (${h.score})</span>`;
+              list.appendChild(row);
+            });
+          }
+          openModal('modal-stats');
+        });
+        document.getElementById('btn-open-settings').addEventListener('click', () => {
+          document.getElementById('setting-volume').value = saveMgr.data.settings.volume;
+          document.getElementById('label-volume').textContent = `${saveMgr.data.settings.volume}%`;
+          document.getElementById('setting-match-time').value = saveMgr.data.settings.matchTime;
+          document.getElementById('label-match-time').textContent = `${saveMgr.data.settings.matchTime}秒`;
+          document.getElementById('setting-tolerance').value = saveMgr.data.settings.tolerance;
+          openModal('modal-settings');
+        });
+        document.getElementById('btn-open-save').addEventListener('click', () => {
+          document.getElementById('save-json-area').value = saveMgr.exportJSON();
+          openModal('modal-save');
+        });
+
+        document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            audio.playClick();
+            const m = document.getElementById(btn.getAttribute('data-close-modal'));
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+          });
+        });
+
+        // Online Room Simulation with graceful fallback
+        document.getElementById('btn-create-room').addEventListener('click', () => {
+          audio.playClick();
+          const code = String(Math.floor(1000 + Math.random() * 9000));
+          document.getElementById('input-room-code').value = code;
+          showToast(`ルーム ${code} を作成しました（サーバー未接続のためローカル対戦可能）`, 'info');
+        });
+        document.getElementById('btn-join-room').addEventListener('click', () => {
+          audio.playClick();
+          const code = document.getElementById('input-room-code').value.trim();
+          if (!code) return showToast('ルーム番号を入力してください', 'error');
+          showToast('オンラインサーバー未接続のためCPU対戦をお試しください', 'info');
+        });
+
+        // Settings save
+        document.getElementById('setting-volume').addEventListener('input', (e) => {
+          document.getElementById('label-volume').textContent = `${e.target.value}%`;
+        });
+        document.getElementById('btn-save-settings').addEventListener('click', () => {
+          audio.playClick();
+          const vol = Number(document.getElementById('setting-volume').value);
+          saveMgr.data.settings.volume = vol;
+          saveMgr.data.settings.matchTime = Number(document.getElementById('setting-match-time').value);
+          saveMgr.data.settings.tolerance = document.getElementById('setting-tolerance').value;
+          audio.setVolume(vol / 100);
+          saveMgr.save();
+          showToast('設定を保存しました', 'success');
+          document.getElementById('modal-settings').classList.add('hidden');
+          document.getElementById('modal-settings').classList.remove('flex');
+        });
+
+        // Save Export / Import
+        document.getElementById('btn-export-save').addEventListener('click', () => {
+          const json = saveMgr.exportJSON();
+          const area = document.getElementById('save-json-area');
+          area.value = json;
+          area.select();
+          try { document.execCommand('copy'); } catch (e) {}
+          showToast('バックアップJSONを出力・コピーしました', 'success');
+        });
+        document.getElementById('btn-import-save').addEventListener('click', async () => {
+          try {
+            await saveMgr.importJSON(document.getElementById('save-json-area').value);
+            showToast('セーブデータを復元しました', 'success');
+          } catch (e) {
+            showToast('JSONの形式が正しくありません', 'error');
+          }
+        });
+      }
+
+      /* -----------------------------------------------------------------------
+       * 9. Main Animation Loop
+       * ----------------------------------------------------------------------- */
+      let lastTime = performance.now();
+      let elapsed = 0;
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const now = performance.now();
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        elapsed += dt;
+
+        timing.update(dt);
+        scene.update(dt, elapsed);
+
+        if (state.inMatch && !state.busy && timing.state !== 'moving') {
+          state.timerRemaining -= dt;
+          els.hudTimer.textContent = formatTime(state.timerRemaining);
+          if (state.timerRemaining <= 0) {
+            finishMatch();
+          }
+        }
+      }
+
+      window.onload = async function () {
+        await saveMgr.init();
+        audio.setVolume((saveMgr.data.settings.volume ?? 70) / 100);
+        audio.setMuted(Boolean(saveMgr.data.settings.muted));
+        document.getElementById('menu-difficulty').value = saveMgr.data.settings.difficulty || 'intermediate';
+        document.getElementById('icon-sound-on').classList.toggle('hidden', audio.muted);
+        document.getElementById('icon-sound-off').classList.toggle('hidden', !audio.muted);
+        bindUI();
+        animate();
+      };
+    })();
+  </script>
+</body>
+</html>
